@@ -135,8 +135,30 @@ footer { padding-bottom: 1.2rem; font: .85rem/1.6 monospace; }
 .effort-card h4 {margin:.8rem 0 .4rem}
 .effort-card p {margin:.35rem 0}
 .effort-assessment {border-inline-start:.2rem solid currentColor;padding-inline-start:.65rem}
-.effort-rating {font-size:1.35rem;font-weight:700}
 .effort-source {display:inline-block;margin-inline-end:.4rem;font-weight:650}
 .effort-disclaimer,.effort-selection,.effort-account {opacity:.85}
 
 [data-effort-link][hidden] {display:none!important}
+
+
+.effort-table {width:100%; table-layout:fixed; border-collapse:collapse; text-align:start; font-variant-numeric:tabular-nums}
+.effort-col-place {width:3.25rem}
+.effort-col-score {width:43%}
+.effort-caption {text-align:start;font-size:1.1rem;font-weight:750;margin:0 0 .45rem}
+.effort-table th,.effort-table td {text-align:start;vertical-align:middle;padding:.3rem .45rem;border-bottom:1px solid var(--rule)}
+.effort-table thead th {font-size:.8rem;color:var(--green)}
+.effort-rank-row {cursor:pointer}
+.effort-rank-row:hover,.effort-rank-row:focus-within {background:#fffaf0}
+.effort-place {font-weight:750}
+.effort-toggle {display:flex;align-items:center;justify-content:space-between;gap:.45rem;width:100%;min-height:44px;text-align:start;padding:0;border:0;background:transparent;color:inherit;font-weight:700}
+.effort-person-name {overflow-wrap:anywhere}
+.effort-toggle-mark {flex:none;font-size:1.3rem;line-height:1;color:var(--green)}
+.effort-toggle[aria-expanded=true] .effort-toggle-mark {transform:rotate(90deg)}
+.effort-points {display:grid;grid-template-columns:minmax(0,1fr) 2rem;align-items:center;gap:.4rem}
+.effort-score {text-align:end;font-weight:750;white-space:nowrap}
+.effort-bar,.effort-fill {display:block;border-radius:20px;height:.6rem}
+.effort-bar {background:#ddd8cb}
+.effort-fill {background:var(--green)}
+.effort-detail[hidden] {display:none!important}
+.effort-detail .effort-card {margin:.3rem 0}
+.effort-table-hint {margin:.5rem 0;font-size:.85rem}

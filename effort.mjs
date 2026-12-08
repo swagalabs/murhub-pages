@@ -3,6 +3,8 @@ import { safeGitHubUrl } from './analytics-filters.mjs';
 const sourceLabels = {github:'GitHub', telegram:'Telegram'};
 const confidenceLabels = {high:'высокая', medium:'средняя', low:'низкая'};
 const number = new Intl.NumberFormat('ru', {maximumFractionDigits: 2});
+const scoreOf = person => Number.isFinite(person.rating) && person.rating >= 0 && person.rating <= 10
+  ? person.rating : null;
 
 function text(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -73,9 +75,6 @@ function personCard(doc, person, sources, app) {
 
   const evaluation = node(doc, 'section', undefined, 'effort-assessment');
   evaluation.append(node(doc, 'h4', 'Субъективная оценка'));
-  const rating = Number.isFinite(person.rating) && person.rating >= 0 && person.rating <= 10
-    ? number.format(person.rating) + ' / 10' : 'Балл не выставлен';
-  evaluation.append(node(doc, 'p', rating, 'effort-rating'));
   if (Object.hasOwn(confidenceLabels, person.confidence)) {
     evaluation.append(node(doc, 'p', 'Уверенность: ' + confidenceLabels[person.confidence]));
   }
@@ -115,7 +114,29 @@ function personCard(doc, person, sources, app) {
 export function renderEffort(content, effort, {doc = document, app} = {}) {
   const people = Array.isArray(effort.people) ? effort.people.filter(person => person && text(person.name)) : [];
   if (!people.length) return false;
-  const cards = node(doc, 'div', undefined, 'analytics-cards effort-cards');
+  const table = node(doc, 'table', undefined, 'effort-table');
+  const columns = node(doc, 'colgroup');
+  for (const kind of ['place','person','score']) columns.append(node(doc, 'col', undefined, 'effort-col-' + kind));
+  table.append(columns);
+  table.append(node(doc, 'caption', 'Топ по Effort', 'effort-caption'));
+  const head = node(doc, 'thead');
+  const header = node(doc, 'tr');
+  for (const label of ['Место','Участник','Балл / 10']) {
+    const th = node(doc, 'th', label);
+    th.scope = 'col';
+    header.append(th);
+  }
+  head.append(header);
+  const body = node(doc, 'tbody');
+  table.append(head,body);
+  const ranked = people.map((person,i)=>({person,i,score:scoreOf(person)}));
+  ranked.sort((a,b)=>(b.score ?? -1) - (a.score ?? -1) || a.i - b.i);
+  const expanded = new Set();
+  ranked.forEach((entry,index)=>{
+    const prior=ranked[index-1];
+    entry.rank=entry.score===null ? '—' :
+      (prior?.score===entry.score ? prior.rank : String(index+1));
+  });
   const controls = node(doc, 'div', undefined, 'effort-controls');
   const peopleFilter = filter(doc, 'Участники', people.map((person, i) => [String(i), text(person.name)]), refresh);
   const sourceFilter = filter(doc, 'Источники фактов', Object.entries(sourceLabels), refresh);
@@ -125,17 +146,59 @@ export function renderEffort(content, effort, {doc = document, app} = {}) {
   const period = [text(effort.period), text(effort.asOf) && 'Срез: ' + text(effort.asOf)].filter(Boolean).join(' · ');
   content.replaceChildren();
   if (period) content.append(node(doc, 'p', period));
-  content.append(node(doc, 'p', 'Оценка отражает только видимые свидетельства. Она не измеряет часы и не является рейтингом команды.', 'effort-disclaimer'));
+  content.append(node(doc, 'p', 'Оценка отражает только видимые свидетельства. Она не измеряет часы и не заменяет полную оценку работы.', 'effort-disclaimer'));
   if (text(effort.method)) content.append(node(doc, 'p', text(effort.method)));
-  content.append(controls, status, cards);
+  content.append(controls, status, table,
+    node(doc,'p','Нажми на строку, чтобы развернуть обоснование.','effort-table-hint'));
   refresh();
   content.hidden = false;
   return true;
 
   function refresh() {
-    const filtered = people.filter((_, i) => !peopleFilter.selected.size || peopleFilter.selected.has(String(i)));
+    const filtered = ranked.filter(({i}) => !peopleFilter.selected.size || peopleFilter.selected.has(String(i)));
     status.textContent = 'Показано участников: ' + filtered.length + ' из ' + people.length;
-    cards.replaceChildren(...filtered.map(person => personCard(doc, person, sourceFilter.selected, app)));
+    body.replaceChildren(...filtered.flatMap(({person,i,score,rank})=>{
+      const row=node(doc,'tr',undefined,'effort-rank-row');
+      row.append(node(doc,'td',rank,'effort-place'));
+      const label=node(doc,'th');
+      label.scope='row';
+      const button=node(doc,'button',undefined,'effort-toggle');
+      button.type='button';
+      const marker=node(doc,'span','›','effort-toggle-mark');
+      marker.setAttribute('aria-hidden','true');
+      button.append(node(doc,'span',text(person.name),'effort-person-name'), marker);
+      label.append(button);
+      const points=node(doc,'td');
+      const display=node(doc,'div',undefined,'effort-points');
+      const bar=node(doc,'span',undefined,'effort-bar');
+      bar.setAttribute('aria-hidden','true');
+      const fill=node(doc,'span',undefined,'effort-fill');
+      fill.style.width=((score ?? 0)*10)+'%';
+      bar.append(fill);
+      display.append(bar,node(doc,'span',score===null ? '—' : number.format(score),'effort-score'));
+      points.append(display);
+      row.append(label,points);
+      const details=node(doc,'tr',undefined,'effort-detail');
+      details.id='effort-detail-'+i;
+      button.setAttribute('aria-controls',details.id);
+      const cell=node(doc,'td');
+      cell.colSpan=3;
+      cell.append(personCard(doc,person,sourceFilter.selected,app));
+      details.append(cell);
+      function sync() {
+        const open=expanded.has(i);
+        details.hidden=!open;
+        button.setAttribute('aria-expanded',String(open));
+      }
+      function toggle() {
+        if (expanded.has(i)) expanded.delete(i); else expanded.add(i);
+        sync();
+      }
+      button.addEventListener('click',event=>{event.stopPropagation();toggle();});
+      row.addEventListener('click',toggle);
+      sync();
+      return [row,details];
+    }));
   }
 }
 
@@ -148,7 +211,7 @@ export async function loadEffort(report, {app, doc = document, request = fetch} 
       cache:'no-store', credentials:'omit', headers:{Authorization:'tma ' + app.initData},
     });
     if (response.status === 401 || response.status === 403) {
-      status.textContent = 'Доступ к оценкам есть только у участников группы MurHub. Попробуй заново открыть Mini App из Telegram.';
+      status.textContent = 'Доступ к оценкам есть только у владельца группы MurHub. Попробуй заново открыть Mini App из Telegram.';
       return false;
     }
     if (!response.ok) throw new Error('Request failed');
