@@ -111,7 +111,7 @@ function personCard(doc, person, sources, app) {
   return card;
 }
 
-function renderResponsibility(doc, map, people, app) {
+function renderResponsibility(doc, map, people, app, openTasks) {
   const valid = Array.isArray(map?.zones) ? map.zones.filter(zone => zone && text(zone.name)) : [];
   if (!valid.length) return null;
   const known = new Set(people.map(person=>text(person.name)));
@@ -179,6 +179,13 @@ function renderResponsibility(doc, map, people, app) {
       const refs=node(doc,'ul',undefined,'responsibility-links');
       for (const fact of links) { const row=node(doc,'li'); row.append(evidenceLabel(doc,fact,app)); refs.append(row); }
       details.append(node(doc,'h3','Задачи и основания'),refs);
+      const issues=links.filter(fact=>fact.source==='github'&&/\/issues\/\d+\/?$/.test(evidenceUrl(fact.url,fact.source).pathname)).map(fact=>fact.url);
+      if (issues.length && typeof openTasks==='function') {
+        const show=node(doc,'button','Показать задачи зоны','effort-zone-work');
+        show.type='button';
+        show.addEventListener('click',()=>openTasks(issues,text(zone.name)));
+        details.append(show);
+      }
     }
     card.append(details);
     return card;
@@ -210,7 +217,7 @@ function renderResponsibility(doc, map, people, app) {
   return {section,refresh(selection){names=selection;render();}};
 }
 
-export function renderEffort(content, effort, {doc = document, app} = {}) {
+export function renderEffort(content, effort, {doc = document, app, data, modules} = {}) {
   const people = Array.isArray(effort.people) ? effort.people.filter(person => person && text(person.name)) : [];
   if (!people.length) return false;
   const table = node(doc, 'table', undefined, 'effort-table');
@@ -246,17 +253,38 @@ export function renderEffort(content, effort, {doc = document, app} = {}) {
   if (period) content.append(node(doc, 'p', period));
   content.append(node(doc, 'p', 'Оценка отражает только видимые свидетельства. Она не измеряет часы и не заменяет полную оценку работы.', 'effort-disclaimer'));
   if (text(effort.method)) content.append(node(doc, 'p', text(effort.method)));
-  const responsibility = renderResponsibility(doc, effort.responsibility, people, app);
-  if (responsibility) {
-    const jump=node(doc,'a','Карта ответственности ↓','responsibility-jump');
-    jump.href='#responsibility';
-    jump.addEventListener('click',event=>{
-      event.preventDefault();
-      responsibility.section.open=true;
-      responsibility.section.scrollIntoView({block:'start'});
-    });
-    content.append(jump);
+  const nav=node(doc,'nav',undefined,'effort-jumps');
+  nav.setAttribute('aria-label','Разделы Effort');
+  content.append(nav);
+  const work=node(doc,'div');
+  work.id='effort-work';
+  if (modules?.work) content.append(work);
+  function openSection(target) {
+    if (target.tagName==='DETAILS') target.open=true;
+    target.scrollIntoView({block:'start'});
   }
+  function jump(label,target) {
+    const link=node(doc,'a',label,'effort-jump');
+    link.href='#'+target.id;
+    link.addEventListener('click',event=>{event.preventDefault();openSection(target);});
+    nav.append(link);
+  }
+  const projects={'MurHub #16':'https://github.com/orgs/swagalabs/projects/16','Global #1':'https://github.com/orgs/swagalabs/projects/1'};
+  const workView=modules?.work?.mountEffortWork(work,data,{doc,app,projectLinks:projects});
+  if (modules?.work) jump('Задачи и SP',work);
+  const heat=modules?.attendance?.renderEffortAttendance(data,{doc,app});
+  if (heat) {
+    jump('Посещаемость',heat.section);
+    content.append(heat.section);
+  }
+  const showTasks=typeof workView?.setTaskUrls==='function' ? (urls,title)=>{
+    workView.setTaskUrls(urls,title);
+    openSection(work);
+  } : null;
+  const responsibility = renderResponsibility(doc, effort.responsibility, people, app, showTasks);
+  if (responsibility) jump('Карта ответственности',responsibility.section);
+  nav.hidden=!nav.children.length;
+  if (modules?.unavailable) content.append(node(doc,'p','Не удалось загрузить часть графиков. Открой Effort заново.','effort-work-note'));
   content.append(controls, status, table,
     node(doc,'p','Нажми на строку, чтобы увидеть обоснование. При равном балле выше тот, чей вклад лучше подтверждён; затем порядок по имени.','effort-table-hint'));
   if (responsibility) content.append(responsibility.section);
@@ -266,7 +294,9 @@ export function renderEffort(content, effort, {doc = document, app} = {}) {
 
   function refresh() {
     const filtered = ranked.filter(({i}) => !peopleFilter.selected.size || peopleFilter.selected.has(String(i)));
-    responsibility?.refresh(new Set(peopleFilter.selected.size ? filtered.map(({person})=>text(person.name)) : []));
+    const names=new Set(peopleFilter.selected.size ? filtered.map(({person})=>text(person.name)) : []);
+    responsibility?.refresh(names);
+    heat?.refresh(names);
     status.textContent = 'Показано участников: ' + filtered.length + ' из ' + people.length;
     body.replaceChildren(...filtered.flatMap(({person,i,score,rank})=>{
       const row=node(doc,'tr',undefined,'effort-rank-row');
@@ -326,8 +356,19 @@ export async function loadEffort(report, {app, doc = document, request = fetch} 
       return false;
     }
     if (!response.ok) throw new Error('Request failed');
-    const {effort} = await response.json();
-    if (!effort || !renderEffort(content, effort, {doc, app})) {
+    const data = await response.json();
+    const {effort} = data;
+    let modules;
+    if (Array.isArray(data.people) && data.people.length && effort) {
+      function load(name) {
+        const url=new URL(name,import.meta.url);
+        url.search=new URL(import.meta.url).search;
+        return import(url.href);
+      }
+      const [work,attendance]=await Promise.allSettled([load('./effort-work.mjs'),load('./effort-attendance.mjs')]);
+      modules={work:work.value,attendance:attendance.value,unavailable:work.status!=='fulfilled'||attendance.status!=='fulfilled'};
+    }
+    if (!effort || !renderEffort(content, effort, {doc, app, data, modules})) {
       status.textContent = 'За этот период оценки пока не добавлены.';
       return false;
     }
