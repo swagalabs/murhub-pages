@@ -171,11 +171,27 @@ function renderRows(doc,target,rows,app,links) {
   }
 }
 
+function drawer(doc, title, css) {
+  const panel=el(doc,'details',undefined,'effort-work-drawer '+css);
+  panel.open=false;
+  const summary=el(doc,'summary',title);
+  panel.append(summary);
+  return {panel,summary};
+}
+
 export function mountEffortWork(container, report, {doc=document,app,projectLinks}={}) {
   if (!Array.isArray(report?.people)) return false;
   const section=el(doc,'section',undefined,'effort-work');
-  const filters=el(doc,'div',undefined,'effort-work-filters');
+  const metrics=el(doc,'div',undefined,'effort-work-metrics');
+  const chart=el(doc,'figure',undefined,'effort-work-chart');
+  const stack=el(doc,'div',undefined,'effort-work-stack');
+  const chartEmpty=el(doc,'p','Нет оценённых SP в выборке.','effort-work-chart-empty');
+  chart.append(el(doc,'figcaption','Распределение оценённых SP'),stack,chartEmpty);
+  const links=projectLinks??report.projectLinks;
   const options=filterOptions(report.people,report.meetings);
+
+  const filterDrawer=drawer(doc,'Фильтры','effort-work-filter-drawer');
+  const filters=el(doc,'div',undefined,'effort-work-filters');
   const specs=[['projects','Проект'],['sprints','Спринт'],['people','Участники']];
   const controls=Object.fromEntries(specs.map(([key,label])=>[key,checkboxGroup(doc,label,options[key],update)]));
   for (const {control} of Object.values(controls)) filters.append(control);
@@ -189,35 +205,48 @@ export function mountEffortWork(container, report, {doc=document,app,projectLink
     update();
   });
   filters.append(clear);
-  const metrics=el(doc,'div',undefined,'effort-work-metrics');
-  const chart=el(doc,'div',undefined,'effort-work-chart');
-  chart.setAttribute('aria-label','Распределение оценённых SP по статусам');
+  filterDrawer.panel.append(filters);
+  const boards=el(doc,'nav',undefined,'effort-work-boards');
+  boards.setAttribute('aria-label','Проекты GitHub');
+  for(const name of options.projects) {
+    const url=projectUrl(name,links);
+    if(url)boards.append(gitLink(doc,name,url,app));
+  }
+  if (boards.children.length) filterDrawer.panel.append(boards);
+
+  const taskDrawer=drawer(doc,'Список задач','effort-work-task-drawer effort-work-list');
   const status=el(doc,'p',undefined,'effort-work-status');
   status.setAttribute('aria-live','polite');
-  const taskList=el(doc,'details',undefined,'effort-work-list');
-  taskList.open=false;
-  const listHeading=el(doc,'summary','Список задач');
   const results=el(doc,'div',undefined,'effort-work-results');
-  taskList.append(listHeading,results);
-  let active='all';
-  let taskUrls=null;
-  let zoneTitle='';
+  results.id='effort-work-task-results';
   const scope=el(doc,'button',undefined,'effort-work-scope');
   scope.type='button';
   scope.addEventListener('click',()=>{taskUrls=null;zoneTitle='';update();});
-  filters.append(scope);
+  taskDrawer.panel.append(status,scope,results);
+  taskDrawer.panel.addEventListener('toggle',renderTaskList);
+
+  const method=drawer(doc,'Как считаем','effort-work-method');
+  method.panel.append(el(doc,'p','SP считаются один раз на уникальную задачу. Закрыто — только issues, закрытые в GitHub; статус Done на доске сам по себе не считается. PR и карточки без оценки не добавляют SP. В работе и на ревью — отдельные статусы доски. Для предыдущих спринтов используем исторические срезы. Нажми на карточку или сегмент, чтобы увидеть задачи.','effort-work-note'));
+
+  let active='all';
+  let taskUrls=null;
+  let zoneTitle='';
+  let selectedRows=[];
+  let revision=0;
+  let renderedRevision=-1;
   function drill(key) {
     active=active===key?'all':key;
-    taskList.open=true;
+    taskDrawer.panel.open=true;
     update();
   }
   const buttons=new Map();
-  const chartRows=new Map();
+  const segments=new Map();
   for (const [key,label] of kinds) {
     if (key!=='other') {
       const button=el(doc,'button',undefined,'effort-work-metric');
       button.type='button';
       button.setAttribute('data-kind',key);
+      button.setAttribute('aria-controls',results.id);
       const value=el(doc,'strong');
       const detail=el(doc,'small');
       button.append(el(doc,'span',label),value,detail);
@@ -226,28 +255,19 @@ export function mountEffortWork(container, report, {doc=document,app,projectLink
       buttons.set(key,{button,value,detail});
     }
     if (key!=='all') {
-      const chartRow=el(doc,'button',undefined,'effort-work-chart-row');
-      chartRow.type='button';
-      chartRow.setAttribute('data-kind',key);
-      chartRow.addEventListener('click',()=>drill(key));
-      const labelNode=el(doc,'span',label);
-      const meter=el(doc,'meter');
-      const value=el(doc,'small');
-      chartRow.append(labelNode,meter,value);
-      chart.append(chartRow);
-      chartRows.set(key,{label,meter,value,chartRow});
+      const segment=el(doc,'button',undefined,'effort-work-segment');
+      segment.type='button';
+      segment.setAttribute('data-kind',key);
+      segment.setAttribute('aria-controls',results.id);
+      segment.addEventListener('click',()=>drill(key));
+      const segmentLabel=el(doc,'span',undefined,'effort-work-segment-label');
+      segment.append(segmentLabel);
+      stack.append(segment);
+      segments.set(key,{segment,segmentLabel,label});
     }
   }
-  const boards=el(doc,'nav',undefined,'effort-work-boards');
-  boards.setAttribute('aria-label','Проекты GitHub');
-  for(const name of options.projects) {
-    const url=projectUrl(name,projectLinks??report.projectLinks);
-    if(url)boards.append(gitLink(doc,name,url,app));
-  }
-  section.append(el(doc,'h2','Объём работы по задачам'),boards,filters,metrics,
-    el(doc,'h3','Распределение SP'),chart,
-    el(doc,'p','Нажми на карточку или полосу, чтобы раскрыть задачи. SP считаются один раз на задачу. Закрыто — только issues, закрытые в GitHub. PR и задачи без оценки не добавляют SP.','effort-work-note'),
-    status,taskList);
+  section.append(el(doc,'h2','Объём работы по задачам'),metrics,chart,
+    filterDrawer.panel,taskDrawer.panel,method.panel);
   container.append(section);
   update();
   return {section,setTaskUrls(urls,title) {
@@ -255,31 +275,52 @@ export function mountEffortWork(container, report, {doc=document,app,projectLink
     zoneTitle=taskUrls?text(title):'';
     Object.values(controls).forEach(control=>control.clear());
     active='all';
-    taskList.open=true;
+    taskDrawer.panel.open=true;
     update();
   }};
 
   function update() {
     const selection=Object.fromEntries(Object.entries(controls).map(([key,control])=>[key,control.selected]));
     const {rows,stats}=effortWorkRollup(report,{...selection,taskUrls});
-    clear.disabled=active==='all'&&!taskUrls&&!Object.values(selection).some(value=>value.size);
+    const filterCount=Object.values(selection).reduce((sum,set)=>sum+set.size,0)+Number(Boolean(taskUrls));
+    clear.disabled=active==='all'&&!filterCount;
+    filterDrawer.summary.textContent='Фильтры'+(filterCount?' · '+filterCount:'');
     for (const [key,{button,value,detail}] of buttons) {
       button.setAttribute('aria-pressed',String(active===key));
       value.textContent=points(stats[key]);
-      detail.textContent=stats[key].count+' задач · '+stats[key].unestimated+' без оценки';
+      detail.textContent=stats[key].count+' задач'+(stats[key].unestimated?' · '+stats[key].unestimated+' без оценки':'');
     }
-    for (const [key,{label,meter,value,chartRow}] of chartRows) {
-      chartRow.setAttribute('aria-pressed',String(active===key));
-      meter.max=Math.max(1,stats.all.points);
-      meter.value=stats[key].points;
-      meter.setAttribute('aria-label',label+': '+points(stats[key]));
-      value.textContent=points(stats[key]);
+    stack.hidden=stats.all.points===0;
+    chartEmpty.hidden=!stack.hidden;
+    for (const [key,{segment,segmentLabel,label}] of segments) {
+      const value=stats[key].points;
+      segment.hidden=value===0;
+      segment.setAttribute('aria-pressed',String(active===key));
+      const share=stats.all.points ? value/stats.all.points : 0;
+      segment.style.setProperty('--effort-work-share',(100*share)+'%');
+      const description=label+': '+points(stats[key]);
+      segment.setAttribute('aria-label',description);
+      segment.title=description;
+      segmentLabel.textContent=number.format(value);
+      segmentLabel.hidden=share<.1;
     }
-    const selected=rows.filter(row=>active==='all'||row.kind===active);
-    status.textContent='Задачи: '+selected.length+' из '+stats.all.count+(taskUrls?' · задачи выбранной зоны':'');
-    listHeading.textContent='Список задач · '+selected.length;
+    selectedRows=rows.filter(row=>active==='all'||row.kind===active);
+    status.textContent='Задачи: '+selectedRows.length+' из '+stats.all.count+(taskUrls?' · задачи выбранной зоны':'');
+    taskDrawer.summary.textContent='Список задач · '+selectedRows.length;
     scope.hidden=!taskUrls;
     scope.textContent=(zoneTitle?'Зона: '+zoneTitle:'Убрать фильтр зоны')+' ×';
-    renderRows(doc,results,selected,app,projectLinks??report.projectLinks);
+    revision++;
+    renderTaskList();
+  }
+
+  function renderTaskList() {
+    if (!taskDrawer.panel.open) {
+      if (renderedRevision!==-1) results.replaceChildren();
+      renderedRevision=-1;
+      return;
+    }
+    if (renderedRevision===revision) return;
+    renderRows(doc,results,selectedRows,app,links);
+    renderedRevision=revision;
   }
 }

@@ -250,44 +250,77 @@ export function renderEffort(content, effort, {doc = document, app, data, module
   status.setAttribute('aria-live', 'polite');
   const period = [text(effort.period), text(effort.asOf) && 'Срез: ' + text(effort.asOf)].filter(Boolean).join(' · ');
   content.replaceChildren();
-  if (period) content.append(node(doc, 'p', period));
-  content.append(node(doc, 'p', 'Оценка отражает только видимые свидетельства. Она не измеряет часы и не заменяет полную оценку работы.', 'effort-disclaimer'));
-  if (text(effort.method)) content.append(node(doc, 'p', text(effort.method)));
-  const nav=node(doc,'nav',undefined,'effort-jumps');
-  nav.setAttribute('aria-label','Разделы Effort');
-  content.append(nav);
-  const work=node(doc,'div');
-  work.id='effort-work';
-  if (modules?.work) content.append(work);
-  function openSection(target) {
-    if (target.tagName==='DETAILS') target.open=true;
-    target.scrollIntoView({block:'start'});
+  const tabs=node(doc,'div',undefined,'effort-tabs');
+  tabs.setAttribute('role','tablist');
+  tabs.setAttribute('aria-label','Разделы Effort');
+  const area=node(doc,'div');
+  const views=new Map();
+  function addView(key,title) {
+    const button=node(doc,'button',title,'effort-tab');
+    button.type='button';
+    button.id='effort-tab-'+key;
+    button.setAttribute('role','tab');
+    const panel=node(doc,'section',undefined,'effort-view');
+    panel.id='effort-'+key;
+    panel.setAttribute('role','tabpanel');
+    panel.setAttribute('aria-labelledby',button.id);
+    button.setAttribute('aria-controls',panel.id);
+    button.addEventListener('click',()=>selectView(key));
+    button.addEventListener('keydown',event=>{
+      const order=[...views.keys()];
+      const here=order.indexOf(key);
+      const next=event.key==='ArrowRight'?(here+1)%order.length:
+        event.key==='ArrowLeft'?(here+order.length-1)%order.length:
+        event.key==='Home'?0:event.key==='End'?order.length-1:-1;
+      if(next<0)return;
+      event.preventDefault();
+      selectView(order[next],true);
+    });
+    views.set(key,{button,panel});
+    tabs.append(button);area.append(panel);
+    return panel;
   }
-  function jump(label,target) {
-    const link=node(doc,'a',label,'effort-jump');
-    link.href='#'+target.id;
-    link.addEventListener('click',event=>{event.preventDefault();openSection(target);});
-    nav.append(link);
+  function selectView(key,focus=false) {
+    for(const [id,{button,panel,disclosure}] of views) {
+      const active=id===key;
+      button.setAttribute('aria-selected',String(active));
+      button.tabIndex=active?0:-1;
+      panel.hidden=!active;
+      if(active&&disclosure)disclosure.open=true;
+      if(active&&focus)button.focus?.();
+    }
   }
   const projects={'MurHub #16':'https://github.com/orgs/swagalabs/projects/16','Global #1':'https://github.com/orgs/swagalabs/projects/1'};
-  const workView=modules?.work?.mountEffortWork(work,data,{doc,app,projectLinks:projects});
-  if (modules?.work) jump('Задачи и SP',work);
+  const overview=modules?.work?addView('overview','Обзор'):null;
+  if (overview && text(data?.asOf)) overview.append(node(doc,'p','Срез GitHub: '+text(data.asOf),'effort-as-of'));
+  const workView=overview?modules.work.mountEffortWork(overview,data,{doc,app,projectLinks:projects}):null;
+  const team=addView('team','Команда');
+  if (period) team.append(node(doc,'p',period,'effort-as-of'));
+  const teamControls=node(doc,'details',undefined,'effort-team-filters');
+  teamControls.append(node(doc,'summary','Фильтры команды'),controls);
+  team.append(teamControls,status,table);
   const heat=modules?.attendance?.renderEffortAttendance(data,{doc,app});
-  if (heat) {
-    jump('Посещаемость',heat.section);
-    content.append(heat.section);
-  }
-  const showTasks=typeof workView?.setTaskUrls==='function' ? (urls,title)=>{
+  if (heat) team.append(heat.section);
+  const methodology=node(doc,'details',undefined,'effort-team-method');
+  methodology.append(node(doc,'summary','Как считаются оценки'),
+    node(doc,'p','Оценка отражает только видимые свидетельства. Она не измеряет часы и не заменяет полную оценку работы.'));
+  if(text(effort.method)) methodology.append(node(doc,'p',text(effort.method)));
+  methodology.append(node(doc,'p','При равном балле выше тот, чей вклад лучше подтверждён; затем порядок по имени.'));
+  team.append(methodology);
+  const openTasks=typeof workView?.setTaskUrls==='function'?(urls,title)=>{
     workView.setTaskUrls(urls,title);
-    openSection(work);
-  } : null;
-  const responsibility = renderResponsibility(doc, effort.responsibility, people, app, showTasks);
-  if (responsibility) jump('Карта ответственности',responsibility.section);
-  nav.hidden=!nav.children.length;
-  if (modules?.unavailable) content.append(node(doc,'p','Не удалось загрузить часть графиков. Открой Effort заново.','effort-work-note'));
-  content.append(controls, status, table,
-    node(doc,'p','Нажми на строку, чтобы увидеть обоснование. При равном балле выше тот, чей вклад лучше подтверждён; затем порядок по имени.','effort-table-hint'));
-  if (responsibility) content.append(responsibility.section);
+    selectView('overview');
+    tabs.scrollIntoView?.({block:'start'});
+  }:null;
+  const responsibility = renderResponsibility(doc, effort.responsibility, people, app, openTasks);
+  if (responsibility) {
+    const zones=addView('zones','Зоны');
+    views.get('zones').disclosure=responsibility.section;
+    zones.append(responsibility.section);
+  }
+  content.append(tabs,area);
+  if(modules?.unavailable) content.append(node(doc,'p','Не удалось загрузить часть графиков. Открой Effort заново.','effort-work-note'));
+  selectView(overview?'overview':'team');
   refresh();
   content.hidden = false;
   return true;
