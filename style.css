@@ -94,3 +94,19 @@ footer { padding-bottom: 1.2rem; font: .85rem/1.6 monospace; }
   .shelves .section, .library-head { padding:1.5rem; }
 }
 #update { background:var(--ink); color:var(--paper); padding:.7rem 1rem; font-weight:700; }
+
+.analytics-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem;margin-top:1rem}
+.analytics-card {margin:0;padding:1rem;border:1px solid currentColor;border-radius:.75rem;min-width:0}
+.analytics-card h2,.analytics-card h3 {margin:.3rem 0}
+.analytics-card ul {padding-inline-start:1.2rem}
+.analytics-card li {overflow-wrap:anywhere;margin:.45rem 0}
+.analytics-card li small {display:block}
+.analytics-meetings {display:flex;flex-wrap:wrap;gap:.3rem}
+.analytics-meetings span {border:1px solid;padding:.15rem .4rem;border-radius:.4rem;font-size:.8rem}
+.analytics-meetings .analytics-present {background:#ddf5e5;color:#13492a}
+.analytics-meetings .analytics-excused {background:#fff0c8;color:#5e4009}
+.analytics-meetings .analytics-absent {background:#ffe5e5;color:#741e1e}
+
+.analytics-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.75rem;margin:.75rem 0}
+.analytics-metrics article strong {font-size:1.55rem}
+.analytics-metrics article p {margin:.3rem 0 0}
