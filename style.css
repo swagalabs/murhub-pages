@@ -163,3 +163,14 @@ footer { padding-bottom: 1.2rem; font: .85rem/1.6 monospace; }
 .effort-detail[hidden] {display:none!important}
 .effort-detail .effort-card {margin:.3rem 0}
 .effort-table-hint {margin:.5rem 0;font-size:.85rem}
+
+.responsibility-map {margin-top:2rem;scroll-margin-top:1rem}
+.responsibility-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16.5rem),1fr));gap:.6rem;align-items:start}
+.responsibility-card,.responsibility-unmapped {border:1px solid var(--rule);border-radius:.5rem;padding:.7rem;min-width:0;margin:0}
+.responsibility-card h3 {line-height:1.25;margin:.1rem 0 .45rem}
+.responsibility-card p,.responsibility-card ul {margin:.3rem 0}
+.responsibility-people,.responsibility-links ul {padding-inline-start:1.15rem}
+.responsibility-lead {font-weight:750;color:var(--green)}
+.responsibility-unconfirmed,.responsibility-open,.responsibility-summary {font-size:.875rem}
+.responsibility-links summary {cursor:pointer;font-weight:650;padding:.25rem 0}
+.responsibility-jump {display:inline-block;font-weight:700;margin-bottom:.6rem}

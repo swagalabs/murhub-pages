@@ -111,6 +111,60 @@ function personCard(doc, person, sources, app) {
   return card;
 }
 
+function renderResponsibility(doc, map, people, app) {
+  const valid = Array.isArray(map?.zones) ? map.zones.filter(zone => zone && text(zone.name)) : [];
+  if (!valid.length) return null;
+  const known = new Set(people.map(person=>text(person.name)));
+  const section = node(doc,'section',undefined,'responsibility-map');
+  section.id = 'responsibility';
+  section.append(node(doc,'h2','Карта ответственности'));
+  section.append(node(doc,'p','Ответственный за зону и исполнитель задачи — не одно и то же. Отсутствие подтверждения не означает, что человека нет.'));
+  const summary = node(doc,'p',undefined,'responsibility-summary');
+  summary.setAttribute('aria-live','polite');
+  const grid = node(doc,'div',undefined,'responsibility-grid');
+  section.append(summary,grid);
+  const uncovered = (Array.isArray(map.unmapped) ? map.unmapped : []).filter(item=>known.has(text(item?.name)));
+  function refresh(names) {
+    const zones=valid.filter(zone=>!names.size || names.has(text(zone.lead)) ||
+      (Array.isArray(zone.people) && zone.people.some(item=>names.has(text(item?.name)))));
+    summary.textContent='Зон: '+zones.length+' из '+valid.length;
+    grid.replaceChildren(...zones.map(zone=>{
+      const card=node(doc,'article',undefined,'responsibility-card');
+      card.append(node(doc,'h3',text(zone.name)));
+      const lead=known.has(text(zone.lead)) ? text(zone.lead) : '';
+      card.append(node(doc,'p',lead ? 'Ведёт: '+lead : 'Ответственный за зону не подтверждён',
+        lead ? 'responsibility-lead' : 'responsibility-unconfirmed'));
+      if (text(zone.note)) card.append(node(doc,'p',text(zone.note)));
+      const assigned=(Array.isArray(zone.people) ? zone.people : []).filter(item=>known.has(text(item?.name)));
+      if (assigned.length) {
+        const list=node(doc,'ul',undefined,'responsibility-people');
+        for (const item of assigned) {
+          const row=node(doc,'li');
+          row.append(node(doc,'strong',text(item.name)),node(doc,'span',' — '+text(item.work)));
+          list.append(row);
+        }
+        card.append(list);
+      }
+      if (text(zone.open)) card.append(node(doc,'p','Без исполнителя на доске: '+text(zone.open),'responsibility-open'));
+      const links=(Array.isArray(zone.links)?zone.links:[]).filter(fact=>fact && text(fact.label) && evidenceUrl(fact.url,fact.source));
+      if (links.length) {
+        const refs=node(doc,'details',undefined,'responsibility-links');
+        refs.append(node(doc,'summary','Задачи и основания'));
+        const list=node(doc,'ul');
+        for (const fact of links) { const row=node(doc,'li'); row.append(evidenceLabel(doc,fact,app)); list.append(row); }
+        refs.append(list);
+        card.append(refs);
+      }
+      return card;
+    }));
+    for (const item of uncovered) if (!names.size || names.has(text(item.name))) {
+      grid.append(node(doc,'p','Зона не подтверждена: '+text(item.name)+(text(item.note)?'. '+text(item.note):''),'responsibility-unmapped'));
+    }
+    if (!grid.children.length) grid.append(node(doc,'p','Нет подтверждённых зон по выбранным участникам.'));
+  }
+  return {section,refresh};
+}
+
 export function renderEffort(content, effort, {doc = document, app} = {}) {
   const people = Array.isArray(effort.people) ? effort.people.filter(person => person && text(person.name)) : [];
   if (!people.length) return false;
@@ -148,14 +202,23 @@ export function renderEffort(content, effort, {doc = document, app} = {}) {
   if (period) content.append(node(doc, 'p', period));
   content.append(node(doc, 'p', 'Оценка отражает только видимые свидетельства. Она не измеряет часы и не заменяет полную оценку работы.', 'effort-disclaimer'));
   if (text(effort.method)) content.append(node(doc, 'p', text(effort.method)));
+  const responsibility = renderResponsibility(doc, effort.responsibility, people, app);
+  if (responsibility) {
+    const jump=node(doc,'a','Карта ответственности ↓','responsibility-jump');
+    jump.href='#responsibility';
+    jump.addEventListener('click',event=>{event.preventDefault();responsibility.section.scrollIntoView({block:'start'});});
+    content.append(jump);
+  }
   content.append(controls, status, table,
     node(doc,'p','Нажми на строку, чтобы развернуть обоснование.','effort-table-hint'));
+  if (responsibility) content.append(responsibility.section);
   refresh();
   content.hidden = false;
   return true;
 
   function refresh() {
     const filtered = ranked.filter(({i}) => !peopleFilter.selected.size || peopleFilter.selected.has(String(i)));
+    responsibility?.refresh(new Set(peopleFilter.selected.size ? filtered.map(({person})=>text(person.name)) : []));
     status.textContent = 'Показано участников: ' + filtered.length + ' из ' + people.length;
     body.replaceChildren(...filtered.flatMap(({person,i,score,rank})=>{
       const row=node(doc,'tr',undefined,'effort-rank-row');
