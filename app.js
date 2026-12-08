@@ -75,7 +75,6 @@ function analyticsEl(tag, text, className) {
   if (className) el.className = className;
   return el;
 }
-const meetingLabels = {present:'Был', excused:'Уваж.', absent:'Пропуск', unknown:'Нет данных'};
 
 function analyticsLink(label, rawUrl, analytics) {
   const url = analytics.safeGitHubUrl(rawUrl);
@@ -134,47 +133,12 @@ function appendAnalyticsSummary(summary, result, active) {
   summary.append(analyticsEl('small', 'Совместные задачи считаются один раз. PR не добавляют SP.'));
 }
 
-function renderAttendance(section, attendance, filtered, expanded) {
-  section.replaceChildren(
-    analyticsEl('h2', 'Посещаемость'),
-    analyticsEl('p', filtered ? 'По выбранным спринтам. Проект и статус задач не влияют.' :
-      'За все записанные встречи. Проект и статус задач не влияют.'),
-  );
-  if (!attendance.length || attendance.every(person => !person.total)) {
-    section.append(analyticsEl('p', 'Нет записей о встречах по этой выборке.'));
-    return;
-  }
-  const people = analyticsEl('div', undefined, 'analytics-attendance-cards');
-  for (const {name, sessions, counts, total} of attendance) {
-    const entry = analyticsEl('details', undefined, 'analytics-card analytics-attendance-person');
-    entry.open=expanded.has(name);
-    entry.addEventListener('toggle',()=>{if(entry.open)expanded.add(name);else expanded.delete(name);});
-    const label=analyticsEl('summary',undefined,'analytics-attendance-person-label');
-    label.append(analyticsEl('strong',name),analyticsEl('small',total ? counts.present+' / '+total+' встреч' : 'Нет записей'));
-    entry.append(label);
-    if (total) {
-      entry.append(analyticsEl('p', 'Был: ' + counts.present + ' / ' + total + ' · уваж. ' +
-        counts.excused + ' · пропуски ' + counts.absent));
-      if (sessions.length) {
-        const meetings = analyticsEl('div', undefined, 'analytics-meetings');
-        sessions.forEach(({status, date, number}) => {
-          const key = Object.hasOwn(meetingLabels, status) ? status : 'unknown';
-          meetings.append(analyticsEl('span', (date || 'Мит ' + number) + ': ' + meetingLabels[key], 'analytics-' + key));
-        });
-        entry.append(meetings);
-      }
-    }
-    people.append(entry);
-  }
-  section.append(people);
-}
-
 function showAnalytics(report, data, analytics, renderAnalyticsPerson) {
   const content = report.querySelector('.analytics-content');
   const cards = analyticsEl('div', undefined, 'analytics-person-grid');
   const roster = analyticsEl('section',undefined,'analytics-roster');
   roster.append(analyticsEl('h2','Люди и задачи'),cards);
-  const expandedPeople=new Set(),expandedAttendance=new Set();
+  const expandedPeople=new Set();
   const zones=new Map((Array.isArray(data.responsibilityOwners)?data.responsibilityOwners:[])
     .filter(row=>typeof row?.person==='string'&&Array.isArray(row.zones)).map(row=>[row.person,row.zones]));
   const summary = analyticsEl('section', undefined, 'analytics-summary analytics-card');
@@ -182,7 +146,6 @@ function showAnalytics(report, data, analytics, renderAnalyticsPerson) {
   const filters = analyticsEl('section', undefined, 'analytics-filters');
   filters.setAttribute('aria-label', 'Фильтры отчёта');
   const groups = analyticsEl('div', undefined, 'analytics-filter-groups');
-  const attendance = analyticsEl('section', undefined, 'analytics-attendance');
   const optionSets = analytics.filterOptions(data.people, data.meetings);
   const specs = {people:'Люди', sprints:'Спринт', projects:'Проект', statuses:'Статус'};
   const controls = Object.fromEntries(Object.entries(specs).map(([key, title]) =>
@@ -213,7 +176,7 @@ function showAnalytics(report, data, analytics, renderAnalyticsPerson) {
     overall.append(metrics);
     content.append(overall);
   }
-  content.append(roster,attendance);
+  content.append(roster);
   refresh();
   content.hidden = false;
 
@@ -221,14 +184,24 @@ function showAnalytics(report, data, analytics, renderAnalyticsPerson) {
     const selection = Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.selected]));
     const active = Object.values(selection).some(selected => selected.size);
     clear.disabled = !active;
-    const selected = analytics.filterPeople(data.people, selection);
+    const attendanceByName=new Map(analytics.selectAttendance(data.people,data.meetings,selection)
+      .map(row=>[row.name,row]));
+    let selected=analytics.filterPeople(data.people,selection);
+    // A sprint-only filter also keeps people whose evidence is a meeting in
+    // that sprint, even if they have no linked tasks. Project/status remain work filters.
+    if(selection.sprints.size&&!selection.projects.size&&!selection.statuses.size) {
+      const byName=new Map(selected.map(person=>[person.name,person]));
+      selected=data.people.flatMap(person=>{
+        const scoped=byName.get(person.name);
+        return scoped?[scoped]:attendanceByName.get(person.name)?.total?[{...person,tasks:[],prs:[]}]:[];
+      });
+    }
     appendAnalyticsSummary(summary, analytics.summarize(selected), active);
-    renderAttendance(attendance, analytics.selectAttendance(data.people, data.meetings, selection), selection.sprints.size > 0,expandedAttendance);
     cards.replaceChildren();
     if (!selected.length) cards.append(analyticsEl('p', 'По этим фильтрам ничего не найдено.'));
     for (const person of selected) {
       const key=person.account||person.name;
-      cards.append(renderAnalyticsPerson(document,person,{zones:zones.get(person.name),open:expandedPeople.has(key),app,
+      cards.append(renderAnalyticsPerson(document,person,{zones:zones.get(person.name),attendance:attendanceByName.get(person.name),open:expandedPeople.has(key),app,
         onToggle(open){if(open)expandedPeople.add(key);else expandedPeople.delete(key);}}));
     }
   }

@@ -84,7 +84,30 @@ function taskList(doc,records,app,{issueOnly=false,isTask=true}={}) {
   return list;
 }
 
-export function renderAnalyticsPerson(doc,person,{zones=[],open=false,onToggle,app}={}) {
+const meetingLabels={present:'Был',excused:'Уваж.',absent:'Пропуск',unknown:'Нет данных'};
+const dateFmt=new Intl.DateTimeFormat('ru',{month:'short',day:'numeric',timeZone:'UTC'});
+function appendPersonAttendance(doc,body,attendance) {
+  const box=el(doc,'section',undefined,'analytics-person-attendance');
+  box.append(el(doc,'h3','Посещаемость'));
+  if(!attendance?.total){
+    box.append(el(doc,'p','Нет записей о встречах по выборке.','analytics-person-empty'));
+    body.append(box);
+    return;
+  }
+  const {present,excused,absent}=attendance.counts;
+  box.append(el(doc,'p','Был: '+present+' / '+attendance.total+' · уваж. '+excused+' · пропуски '+absent));
+  const meetings=el(doc,'div',undefined,'analytics-meetings');
+  for(const {status,date,number} of attendance.sessions){
+    const key=Object.hasOwn(meetingLabels,status)?status:'unknown';
+    const parsed=new Date(date+'T00:00:00Z');
+    const label=Number.isFinite(parsed.getTime())?dateFmt.format(parsed):'Мит '+number;
+    meetings.append(el(doc,'span',label+': '+meetingLabels[key],'analytics-'+key));
+  }
+  if(meetings.children.length)box.append(meetings);
+  body.append(box);
+}
+
+export function renderAnalyticsPerson(doc,person,{zones=[],attendance,open=false,onToggle,app}={}) {
   const unassigned=isUnassigned(person);
   const allTasks=Array.isArray(person.tasks)?person.tasks:[];
   const allPrs=Array.isArray(person.prs)?person.prs:[];
@@ -110,6 +133,7 @@ export function renderAnalyticsPerson(doc,person,{zones=[],open=false,onToggle,a
 
   function renderBody() {
     populated=true;
+    if(!unassigned)appendPersonAttendance(doc,body,attendance);
     for (const note of Array.isArray(person.notes)?person.notes:[]) {
       if (text(note)) body.append(el(doc,'p',text(note)));
     }
