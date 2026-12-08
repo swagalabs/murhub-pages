@@ -126,3 +126,17 @@ footer { padding-bottom: 1.2rem; font: .85rem/1.6 monospace; }
 .analytics-attendance {margin:1rem 0}
 .analytics-attendance-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem}
 .analytics-attendance-cards article p {margin:.3rem 0}
+
+.masthead nav {flex-wrap:wrap}
+.effort-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:.6rem}
+.effort-filter {min-width:0;margin:0;padding:.4rem .6rem;border:1px solid currentColor;border-radius:.5rem}
+.effort-filter label {display:flex;align-items:flex-start;gap:.45rem;padding:.25rem 0;cursor:pointer;overflow-wrap:anywhere}
+.effort-filter input {margin-top:.25em;flex:none}
+.effort-card h4 {margin:.8rem 0 .4rem}
+.effort-card p {margin:.35rem 0}
+.effort-assessment {border-inline-start:.2rem solid currentColor;padding-inline-start:.65rem}
+.effort-rating {font-size:1.35rem;font-weight:700}
+.effort-source {display:inline-block;margin-inline-end:.4rem;font-weight:650}
+.effort-disclaimer,.effort-selection,.effort-account {opacity:.85}
+
+[data-effort-link][hidden] {display:none!important}

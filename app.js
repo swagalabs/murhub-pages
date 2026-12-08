@@ -258,6 +258,14 @@ function showAnalytics(report, data, analytics) {
   }
 }
 
+function revealEffortLinks() {
+  document.querySelectorAll('a[data-effort-link]').forEach(link => { link.hidden = false; });
+}
+
+function hasEffort(data) {
+  return Array.isArray(data?.effort?.people);
+}
+
 async function loadAnalytics() {
   if (!report || !report.dataset.api || !app?.initData) return;
   const status = report.querySelector('[role=status]');
@@ -269,6 +277,7 @@ async function loadAnalytics() {
     const moduleUrl = new URL('analytics-filters.mjs', root);
     if (report.dataset.build) moduleUrl.searchParams.set('v', report.dataset.build);
     const [data, analytics] = await Promise.all([response.json(), import(moduleUrl)]);
+    if (hasEffort(data)) revealEffortLinks();
     showAnalytics(report, data, analytics);
     status.hidden = true;
   } catch {
@@ -276,3 +285,26 @@ async function loadAnalytics() {
   }
 }
 loadAnalytics();
+
+const effort = document.querySelector('#effort-report');
+if (effort?.dataset.api && app?.initData) {
+  const moduleUrl = new URL('effort.mjs', root);
+  if (effort.dataset.build) moduleUrl.searchParams.set('v', effort.dataset.build);
+  import(moduleUrl).then(module => module.loadEffort(effort, {app})).then(available => {
+    if (available) revealEffortLinks();
+  }).catch(() => {
+    effort.querySelector('[role=status]').textContent = 'Не удалось открыть вкладку. Попробуй открыть её ещё раз.';
+  });
+}
+
+async function checkEffortNavigation() {
+  const link = document.querySelector('a[data-effort-link]');
+  if (report || effort || !link?.dataset.api || !app?.initData) return;
+  try {
+    const response = await fetch(new URL('/analytics/report.json', link.dataset.api), {
+      cache: 'no-store', credentials: 'omit', headers: {Authorization: 'tma ' + app.initData},
+    });
+    if (response.ok && hasEffort(await response.json())) revealEffortLinks();
+  } catch { /* Leave a protected navigation item hidden. */ }
+}
+checkEffortNavigation();
