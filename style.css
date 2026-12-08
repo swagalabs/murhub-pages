@@ -110,3 +110,19 @@ footer { padding-bottom: 1.2rem; font: .85rem/1.6 monospace; }
 .analytics-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.75rem;margin:.75rem 0}
 .analytics-metrics article strong {font-size:1.55rem}
 .analytics-metrics article p {margin:.3rem 0 0}
+
+.analytics-filters, .analytics-summary, .analytics-overall {margin:1rem 0}
+.analytics-filter-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:.5rem}
+.analytics-filter {border:1px solid currentColor;border-radius:.5rem;padding:.4rem .55rem;align-self:start;min-width:0}
+.analytics-filter summary {cursor:pointer;padding:.35rem 0;font-weight:650}
+.analytics-filter-options {max-height:14rem;overflow:auto}
+.analytics-filter-options label {display:flex;align-items:flex-start;gap:.45rem;padding:.3rem 0;cursor:pointer;overflow-wrap:anywhere}
+.analytics-filter-options input {margin-top:.25em;flex:none}
+.analytics-clear {margin-top:.65rem;background:transparent;color:inherit;border:1px solid;border-radius:.4rem;padding:.4rem .7rem;cursor:pointer}
+.analytics-clear:disabled {opacity:.55;cursor:default}
+.analytics-summary p {margin:.3rem 0}
+.analytics-summary small {display:block}
+
+.analytics-attendance {margin:1rem 0}
+.analytics-attendance-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem}
+.analytics-attendance-cards article p {margin:.3rem 0}
