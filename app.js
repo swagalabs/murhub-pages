@@ -1,4 +1,9 @@
 const app = window.Telegram?.WebApp;
+try {
+  app?.setHeaderColor?.('#ff8645');
+  app?.setBackgroundColor?.('#ffc18c');
+  app?.setBottomBarColor?.('#ffc18c');
+} catch { /* Older clients keep their native frame colors. */ }
 app?.ready();
 const root = new URL(document.documentElement.dataset.root, location.href);
 const update = document.querySelector('#update');
