@@ -88,38 +88,6 @@ function analyticsLink(label, rawUrl, analytics) {
   return link;
 }
 
-function addAnalyticsLinks(card, title, records, analytics, isTask = false) {
-  card.append(analyticsEl('h3', title));
-  if (!records?.length) {
-    card.append(analyticsEl('p', 'Нет записей по выборке.'));
-    return;
-  }
-  const projects = new Map();
-  for (const record of records) {
-    if (!projects.has(record.project)) projects.set(record.project, []);
-    projects.get(record.project).push(record);
-  }
-  for (const [project, entries] of projects) {
-    card.append(analyticsEl('h4', project));
-    const list = analyticsEl('ul');
-    for (const record of entries) {
-      const row = analyticsEl('li');
-      row.append(analyticsLink(record.label, record.url, analytics));
-      const state = {closed: 'GitHub: закрыта', merged: 'GitHub: смержен', open: 'GitHub: открыт', unknown: 'GitHub: статус неизвестен'}[record.shownState];
-      const meta = [
-        record.current ? record.shownSprint : record.shownSprint + ' (исторический срез)',
-        record.shownStatus,
-        state,
-        isTask ? record.shownEstimate === null ? 'без оценки' : 'оценка: ' + record.shownEstimate + ' SP' : null,
-        record.shared === true ? 'совместная' : null,
-      ].filter(Boolean).join(' · ');
-      row.append(analyticsEl('small', meta));
-      list.append(row);
-    }
-    card.append(list);
-  }
-}
-
 function analyticsFilter(title, choices, update) {
   const group = analyticsEl('details', undefined, 'analytics-filter');
   const label = analyticsEl('summary', title);
@@ -166,7 +134,7 @@ function appendAnalyticsSummary(summary, result, active) {
   summary.append(analyticsEl('small', 'Совместные задачи считаются один раз. PR не добавляют SP.'));
 }
 
-function renderAttendance(section, attendance, filtered) {
+function renderAttendance(section, attendance, filtered, expanded) {
   section.replaceChildren(
     analyticsEl('h2', 'Посещаемость'),
     analyticsEl('p', filtered ? 'По выбранным спринтам. Проект и статус задач не влияют.' :
@@ -178,11 +146,13 @@ function renderAttendance(section, attendance, filtered) {
   }
   const people = analyticsEl('div', undefined, 'analytics-attendance-cards');
   for (const {name, sessions, counts, total} of attendance) {
-    const entry = analyticsEl('article', undefined, 'analytics-card');
-    entry.append(analyticsEl('h3', name));
-    if (!total) {
-      entry.append(analyticsEl('p', 'Нет записей.'));
-    } else {
+    const entry = analyticsEl('details', undefined, 'analytics-card analytics-attendance-person');
+    entry.open=expanded.has(name);
+    entry.addEventListener('toggle',()=>{if(entry.open)expanded.add(name);else expanded.delete(name);});
+    const label=analyticsEl('summary',undefined,'analytics-attendance-person-label');
+    label.append(analyticsEl('strong',name),analyticsEl('small',total ? counts.present+' / '+total+' встреч' : 'Нет записей'));
+    entry.append(label);
+    if (total) {
       entry.append(analyticsEl('p', 'Был: ' + counts.present + ' / ' + total + ' · уваж. ' +
         counts.excused + ' · пропуски ' + counts.absent));
       if (sessions.length) {
@@ -199,9 +169,14 @@ function renderAttendance(section, attendance, filtered) {
   section.append(people);
 }
 
-function showAnalytics(report, data, analytics) {
+function showAnalytics(report, data, analytics, renderAnalyticsPerson) {
   const content = report.querySelector('.analytics-content');
-  const cards = analyticsEl('div', undefined, 'analytics-cards');
+  const cards = analyticsEl('div', undefined, 'analytics-person-grid');
+  const roster = analyticsEl('section',undefined,'analytics-roster');
+  roster.append(analyticsEl('h2','Люди и задачи'),cards);
+  const expandedPeople=new Set(),expandedAttendance=new Set();
+  const zones=new Map((Array.isArray(data.responsibilityOwners)?data.responsibilityOwners:[])
+    .filter(row=>typeof row?.person==='string'&&Array.isArray(row.zones)).map(row=>[row.person,row.zones]));
   const summary = analyticsEl('section', undefined, 'analytics-summary analytics-card');
   summary.setAttribute('aria-live', 'polite');
   const filters = analyticsEl('section', undefined, 'analytics-filters');
@@ -238,7 +213,7 @@ function showAnalytics(report, data, analytics) {
     overall.append(metrics);
     content.append(overall);
   }
-  content.append(attendance, cards);
+  content.append(roster,attendance);
   refresh();
   content.hidden = false;
 
@@ -248,17 +223,13 @@ function showAnalytics(report, data, analytics) {
     clear.disabled = !active;
     const selected = analytics.filterPeople(data.people, selection);
     appendAnalyticsSummary(summary, analytics.summarize(selected), active);
-    renderAttendance(attendance, analytics.selectAttendance(data.people, data.meetings, selection), selection.sprints.size > 0);
+    renderAttendance(attendance, analytics.selectAttendance(data.people, data.meetings, selection), selection.sprints.size > 0,expandedAttendance);
     cards.replaceChildren();
     if (!selected.length) cards.append(analyticsEl('p', 'По этим фильтрам ничего не найдено.'));
     for (const person of selected) {
-      const card = analyticsEl('article', undefined, 'analytics-card');
-      card.append(analyticsEl('h2', person.name));
-      if (person.account) card.append(analyticsEl('p', person.account));
-      for (const note of person.notes ?? []) card.append(analyticsEl('p', note));
-      addAnalyticsLinks(card, 'Задачи', person.tasks, analytics, true);
-      addAnalyticsLinks(card, 'Пул-реквесты', person.prs, analytics);
-      cards.append(card);
+      const key=person.account||person.name;
+      cards.append(renderAnalyticsPerson(document,person,{zones:zones.get(person.name),open:expandedPeople.has(key),app,
+        onToggle(open){if(open)expandedPeople.add(key);else expandedPeople.delete(key);}}));
     }
   }
 }
@@ -281,9 +252,11 @@ async function loadAnalytics() {
     if (!response.ok) return;
     const moduleUrl = new URL('analytics-filters.mjs', root);
     if (report.dataset.build) moduleUrl.searchParams.set('v', report.dataset.build);
-    const [data, analytics] = await Promise.all([response.json(), import(moduleUrl)]);
+    const personUrl=new URL('analytics-person.mjs',root);
+    personUrl.search=moduleUrl.search;
+    const [data, analytics, personView] = await Promise.all([response.json(), import(moduleUrl),import(personUrl)]);
     if (hasEffort(data)) revealEffortLinks();
-    showAnalytics(report, data, analytics);
+    showAnalytics(report, data, analytics,personView.renderAnalyticsPerson);
     status.hidden = true;
   } catch {
     // Keep the group command available as a fallback.

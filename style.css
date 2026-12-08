@@ -332,3 +332,19 @@ footer { padding-bottom: 1.2rem; font: .85rem/1.6 monospace; }
 .effort-heat-legend .absent,.effort-heat-table .absent {--tag-bg:#34201f;--tag-ink:#f3a09b;--tag-line:#885453}
 .effort-heat-table .unknown {--tag-bg:#272a23;--tag-ink:#c4c6bd;--tag-line:#666955}
 .effort-heat-key[aria-pressed=true] {color:var(--canvas)}
+
+.analytics-person-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.5rem;align-items:start}
+.analytics-person.analytics-card,.analytics-attendance-person.analytics-card {padding:0}
+.analytics-person-summary,.analytics-attendance-person-label {padding:.6rem .65rem;cursor:pointer}
+.analytics-person-name {font-weight:760}
+.analytics-person-account,.analytics-attendance-person-label>small {font-size:.77rem;color:var(--muted);margin-inline-start:.35rem}
+.analytics-person-body {padding:.45rem .65rem .65rem;border-top:1px solid var(--rule)}
+.analytics-person-body h3,.analytics-person-body h4 {font-size:.88rem;margin:.5rem 0 .25rem}
+.analytics-person-body p {margin:.3rem 0}
+.analytics-person-active {border-top:1px solid var(--rule);margin-top:.45rem}
+.analytics-person-active-group {border-bottom:1px solid var(--rule);padding:.14rem 0 .28rem}
+.analytics-person-zone {margin-top:.5rem}
+.analytics-person-all>summary {font-size:.85rem;font-weight:700;cursor:pointer;padding:.25rem 0}
+.analytics-person-task-list {padding-inline-start:1rem}
+.analytics-person-task-meta,.analytics-person-empty {font-size:.8rem;color:var(--muted)}
+.analytics-attendance-person>p,.analytics-attendance-person>.analytics-meetings {margin:.25rem .65rem .55rem}
