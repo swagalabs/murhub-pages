@@ -115,54 +115,99 @@ function renderResponsibility(doc, map, people, app) {
   const valid = Array.isArray(map?.zones) ? map.zones.filter(zone => zone && text(zone.name)) : [];
   if (!valid.length) return null;
   const known = new Set(people.map(person=>text(person.name)));
-  const section = node(doc,'section',undefined,'responsibility-map');
-  section.id = 'responsibility';
-  section.append(node(doc,'h2','Карта ответственности'));
-  section.append(node(doc,'p','Ответственный за зону и исполнитель задачи — не одно и то же. Отсутствие подтверждения не означает, что человека нет.'));
-  const summary = node(doc,'p',undefined,'responsibility-summary');
-  summary.setAttribute('aria-live','polite');
-  const grid = node(doc,'div',undefined,'responsibility-grid');
-  section.append(summary,grid);
-  const uncovered = (Array.isArray(map.unmapped) ? map.unmapped : []).filter(item=>known.has(text(item?.name)));
-  function refresh(names) {
-    const zones=valid.filter(zone=>!names.size || names.has(text(zone.lead)) ||
-      (Array.isArray(zone.people) && zone.people.some(item=>names.has(text(item?.name)))));
-    summary.textContent='Зон: '+zones.length+' из '+valid.length;
-    grid.replaceChildren(...zones.map(zone=>{
-      const card=node(doc,'article',undefined,'responsibility-card');
-      card.append(node(doc,'h3',text(zone.name)));
-      const lead=known.has(text(zone.lead)) ? text(zone.lead) : '';
-      card.append(node(doc,'p',lead ? 'Ведёт: '+lead : 'Ответственный за зону не подтверждён',
-        lead ? 'responsibility-lead' : 'responsibility-unconfirmed'));
-      if (text(zone.note)) card.append(node(doc,'p',text(zone.note)));
-      const assigned=(Array.isArray(zone.people) ? zone.people : []).filter(item=>known.has(text(item?.name)));
-      if (assigned.length) {
-        const list=node(doc,'ul',undefined,'responsibility-people');
-        for (const item of assigned) {
-          const row=node(doc,'li');
-          row.append(node(doc,'strong',text(item.name)),node(doc,'span',' — '+text(item.work)));
-          list.append(row);
-        }
-        card.append(list);
+  const categories = {lead:'Есть ответственный',assigned:'Есть исполнители',unowned:'Без исполнителей'};
+  const zones=valid.map((zone,index)=>{
+    const lead=known.has(text(zone.lead)) ? text(zone.lead) : '';
+    const assigned=(Array.isArray(zone.people) ? zone.people : []).filter(item=>known.has(text(item?.name)));
+    return {...zone,index,lead,assigned,status:lead?'lead':assigned.length?'assigned':'unowned'};
+  });
+  const section = node(doc,'details',undefined,'responsibility-map');
+  section.id='responsibility';
+  section.open=false;
+  const drawer = node(doc,'summary',undefined,'responsibility-drawer');
+  drawer.append(node(doc,'span','Карта ответственности','responsibility-drawer-title'),
+    node(doc,'span',zones.length+' зон','responsibility-total'));
+  const panel=node(doc,'div',undefined,'responsibility-panel');
+  const legend=node(doc,'div',undefined,'responsibility-legend');
+  legend.setAttribute('role','group');
+  legend.setAttribute('aria-label','Статус ответственности');
+  const coverage=node(doc,'div',undefined,'responsibility-coverage');
+  coverage.setAttribute('aria-hidden','true');
+  const status=node(doc,'p',undefined,'responsibility-summary');
+  status.setAttribute('aria-live','polite');
+  const grid=node(doc,'div',undefined,'responsibility-grid');
+  const uncovered=(Array.isArray(map.unmapped) ? map.unmapped : []).filter(item=>known.has(text(item?.name)));
+  const selectedZones=new Set();
+  let selectedStatus='all';
+  let names=new Set();
+  const options=Object.entries({all:'Все зоны',...categories}).map(([key,label])=>{
+    const button=node(doc,'button',undefined,'responsibility-filter responsibility-'+key);
+    button.type='button';
+    button.addEventListener('click',()=>{selectedStatus=selectedStatus===key?'all':key;render();});
+    legend.append(button);
+    return {key,label,button};
+  });
+  panel.append(coverage,legend,status,grid);
+  section.append(drawer,panel);
+
+  function tile(zone) {
+    const card=node(doc,'details',undefined,'responsibility-card responsibility-'+zone.status);
+    card.open=selectedZones.has(zone.index);
+    card.addEventListener('toggle',()=>{if(card.open)selectedZones.add(zone.index);else selectedZones.delete(zone.index);});
+    const preview=node(doc,'summary',undefined,'responsibility-preview');
+    preview.append(node(doc,'span',categories[zone.status],'responsibility-badge'),
+      node(doc,'strong',text(zone.name),'responsibility-zone-name'),
+      node(doc,'span',zone.lead?'Ведёт: '+zone.lead:
+        zone.assigned.length?'Исполнители: '+[...new Set(zone.assigned.map(x=>text(x.name)))].join(', '):
+        'Никто не назначен','responsibility-zone-people'));
+    card.append(preview);
+    const details=node(doc,'div',undefined,'responsibility-details');
+    if (!zone.lead) details.append(node(doc,'p','Ответственный за зону не подтверждён','responsibility-unconfirmed'));
+    if (text(zone.note)) details.append(node(doc,'p',text(zone.note)));
+    if (zone.assigned.length) {
+      const list=node(doc,'ul',undefined,'responsibility-people');
+      for (const item of zone.assigned) {
+        const row=node(doc,'li');
+        row.append(node(doc,'strong',text(item.name)),node(doc,'span',' — '+text(item.work)));
+        list.append(row);
       }
-      if (text(zone.open)) card.append(node(doc,'p','Без исполнителя на доске: '+text(zone.open),'responsibility-open'));
-      const links=(Array.isArray(zone.links)?zone.links:[]).filter(fact=>fact && text(fact.label) && evidenceUrl(fact.url,fact.source));
-      if (links.length) {
-        const refs=node(doc,'details',undefined,'responsibility-links');
-        refs.append(node(doc,'summary','Задачи и основания'));
-        const list=node(doc,'ul');
-        for (const fact of links) { const row=node(doc,'li'); row.append(evidenceLabel(doc,fact,app)); list.append(row); }
-        refs.append(list);
-        card.append(refs);
-      }
-      return card;
+      details.append(list);
+    }
+    if (text(zone.open)) details.append(node(doc,'p','Без исполнителя на доске: '+text(zone.open),'responsibility-open'));
+    const links=(Array.isArray(zone.links)?zone.links:[]).filter(fact=>fact && text(fact.label) && evidenceUrl(fact.url,fact.source));
+    if (links.length) {
+      const refs=node(doc,'ul',undefined,'responsibility-links');
+      for (const fact of links) { const row=node(doc,'li'); row.append(evidenceLabel(doc,fact,app)); refs.append(row); }
+      details.append(node(doc,'h3','Задачи и основания'),refs);
+    }
+    card.append(details);
+    return card;
+  }
+
+  function render() {
+    const matching=zones.filter(zone=>!names.size || names.has(zone.lead) ||
+      zone.assigned.some(item=>names.has(text(item.name))));
+    const counts={all:matching.length,lead:0,assigned:0,unowned:0};
+    for (const zone of matching) counts[zone.status]++;
+    coverage.replaceChildren(...Object.keys(categories).filter(key=>counts[key]).map(key=>{
+      const segment=node(doc,'span',undefined,'responsibility-segment responsibility-'+key);
+      segment.style.flexGrow=String(counts[key]);
+      return segment;
     }));
-    for (const item of uncovered) if (!names.size || names.has(text(item.name))) {
+    coverage.hidden=!matching.length;
+    for (const {key,label,button} of options) {
+      button.textContent=label+' · '+counts[key];
+      button.setAttribute('aria-pressed',String(selectedStatus===key));
+    }
+    const shown=matching.filter(zone=>selectedStatus==='all'||zone.status===selectedStatus);
+    status.textContent='Зон: '+shown.length+' из '+zones.length+' · Нажми на зону для деталей';
+    grid.replaceChildren(...shown.map(tile));
+    for (const item of uncovered) if (selectedStatus==='all' && (!names.size || names.has(text(item.name)))) {
       grid.append(node(doc,'p','Зона не подтверждена: '+text(item.name)+(text(item.note)?'. '+text(item.note):''),'responsibility-unmapped'));
     }
-    if (!grid.children.length) grid.append(node(doc,'p','Нет подтверждённых зон по выбранным участникам.'));
+    if (!grid.children.length) grid.append(node(doc,'p','Нет зон с таким статусом для выбранных участников.'));
   }
-  return {section,refresh};
+  return {section,refresh(selection){names=selection;render();}};
 }
 
 export function renderEffort(content, effort, {doc = document, app} = {}) {
@@ -184,13 +229,12 @@ export function renderEffort(content, effort, {doc = document, app} = {}) {
   const body = node(doc, 'tbody');
   table.append(head,body);
   const ranked = people.map((person,i)=>({person,i,score:scoreOf(person)}));
-  ranked.sort((a,b)=>(b.score ?? -1) - (a.score ?? -1) || a.i - b.i);
+  const confidenceRank={high:3,medium:2,low:1};
+  ranked.sort((a,b)=>(b.score ?? -1) - (a.score ?? -1)
+    || (confidenceRank[b.person.confidence] ?? 0) - (confidenceRank[a.person.confidence] ?? 0)
+    || text(a.person.name).localeCompare(text(b.person.name),'ru') || a.i - b.i);
   const expanded = new Set();
-  ranked.forEach((entry,index)=>{
-    const prior=ranked[index-1];
-    entry.rank=entry.score===null ? '—' :
-      (prior?.score===entry.score ? prior.rank : String(index+1));
-  });
+  ranked.forEach((entry,index)=>{entry.rank=entry.score===null?'—':String(index+1);});
   const controls = node(doc, 'div', undefined, 'effort-controls');
   const peopleFilter = filter(doc, 'Участники', people.map((person, i) => [String(i), text(person.name)]), refresh);
   const sourceFilter = filter(doc, 'Источники фактов', Object.entries(sourceLabels), refresh);
@@ -206,11 +250,15 @@ export function renderEffort(content, effort, {doc = document, app} = {}) {
   if (responsibility) {
     const jump=node(doc,'a','Карта ответственности ↓','responsibility-jump');
     jump.href='#responsibility';
-    jump.addEventListener('click',event=>{event.preventDefault();responsibility.section.scrollIntoView({block:'start'});});
+    jump.addEventListener('click',event=>{
+      event.preventDefault();
+      responsibility.section.open=true;
+      responsibility.section.scrollIntoView({block:'start'});
+    });
     content.append(jump);
   }
   content.append(controls, status, table,
-    node(doc,'p','Нажми на строку, чтобы развернуть обоснование.','effort-table-hint'));
+    node(doc,'p','Нажми на строку, чтобы увидеть обоснование. При равном балле выше тот, чей вклад лучше подтверждён; затем порядок по имени.','effort-table-hint'));
   if (responsibility) content.append(responsibility.section);
   refresh();
   content.hidden = false;
